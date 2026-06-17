@@ -1,0 +1,25 @@
+{
+  "name": "linguadraw",
+  "version": "0.0.1",
+  "private": true,
+  "description": "用自然语言在 Sketch 中生成 UI 设计稿",
+  "scripts": {
+    "build": "skpm-build --output LinguaDraw.sketchplugin",
+    "watch": "skpm-build --watch --output LinguaDraw.sketchplugin",
+    "link": "ln -sf \"$PWD/LinguaDraw.sketchplugin\" ~/Library/Application\\ Support/com.bohemiancoding.sketch3/Plugins/",
+    "dev": "npm run link && npm run watch",
+    "publish": "skpm publish"
+  },
+  "skpm": {
+    "manifest": "src/manifest.json",
+    "main": "my-command.js"
+  },
+  "devDependencies": {
+    "@skpm/builder": "^1.0.0",
+    "@babel/runtime": "^7.29.7",
+    "skpm": "^1.3.3"
+  },
+  "dependencies": {
+    "sketch-module-web-view": "^3.0.0"
+  }
+}

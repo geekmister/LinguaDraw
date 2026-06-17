@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif;padding:16px;background:#F5F5F5;height:100vh;display:flex;flex-direction:column}
+textarea{width:100%;height:90px;margin-bottom:8px;border:1px solid #C0C0C0;border-radius:4px;padding:8px;font-size:13px;font-family:inherit;resize:none;outline:none}
+textarea:focus{border-color:#007AFF}
+.settings-row{display:flex;gap:6px;margin-bottom:6px;align-items:center}
+.settings-row label{font-size:11px;color:#666;white-space:nowrap;min-width:52px}
+.settings-row input{flex:1;border:1px solid #C0C0C0;border-radius:4px;padding:6px 8px;font-size:12px;font-family:"SF Mono",Menlo,monospace;outline:none}
+.settings-row input:focus{border-color:#007AFF}
+.settings-row input::placeholder{color:#bbb;font-family:-apple-system,sans-serif}
+.settings-row select{border:1px solid #C0C0C0;border-radius:4px;padding:6px;font-size:12px;background:#fff;outline:none;cursor:pointer}
+.settings-row select:focus{border-color:#007AFF}
+.btn-row{display:flex;gap:8px;margin-bottom:8px}
+button{flex:1;background:#007AFF;color:#fff;border:none;border-radius:4px;padding:10px 16px;font-size:13px;font-weight:500;cursor:pointer}
+button:hover{background:#0066D6}
+button:disabled{background:#999;cursor:not-allowed}
+pre{flex:1;background:#fff;border:1px solid #E0E0E0;border-radius:4px;padding:8px;font-size:11px;font-family:"SF Mono",Menlo,monospace;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.status-bar{margin-top:8px;font-size:11px;color:#888;display:flex;align-items:center;gap:6px}
+.loading-dot{display:inline-block;animation:dotPulse 1.4s infinite ease-in-out both}
+.loading-dot:nth-child(1){animation-delay:-0.32s}
+.loading-dot:nth-child(2){animation-delay:-0.16s}
+@keyframes dotPulse{0%,80%,100%{opacity:0}40%{opacity:1}}
+</style>
+</head>
+<body>
+<div class="settings-row"><label for="apiKey">API Key</label><input type="password" id="apiKey" placeholder="DeepSeek / OpenAI Key" value=""></div>
+<div class="settings-row"><label for="model">模型</label><select id="model" style="flex:1">
+<option value="deepseek-v4-flash">DeepSeek V4 Flash</option>
+<option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+<option value="gpt-4o">OpenAI GPT-4o</option>
+<option value="gpt-3.5-turbo">OpenAI GPT-3.5</option>
+</select></div>
+<textarea id="prompt" placeholder="例如：画一个蓝色按钮，宽200高50，圆角8，上面写登录"></textarea>
+<div class="btn-row"><button id="send" style="flex:3">🎨 绘制</button><button id="closeBtn" style="flex:1;background:#999">✕</button></div>
+<pre id="log">准备就绪</pre>
+<div class="status-bar" id="status"><span id="statusText">就绪</span><span id="loadingIndicator"></span></div>
+<script>
+var sendBtn=document.getElementById("send"),closeBtn=document.getElementById("closeBtn"),promptEl=document.getElementById("prompt"),apiKeyEl=document.getElementById("apiKey"),modelEl=document.getElementById("model"),logEl=document.getElementById("log"),statusText=document.getElementById("statusText"),loadingEl=document.getElementById("loadingIndicator");
+apiKeyEl.value=localStorage.getItem("linguadraw_api_key")||"",promptEl.value=localStorage.getItem("linguadraw_prompt")||"";
+apiKeyEl.addEventListener("input",function(){localStorage.setItem("linguadraw_api_key",apiKeyEl.value)});
+promptEl.addEventListener("input",function(){localStorage.setItem("linguadraw_prompt",promptEl.value)});
+var timeoutId=null;
+
+function setLoading(on){sendBtn.disabled=on;statusText.innerText=on?"处理中":"就绪";loadingEl.innerHTML=on?'<span class="loading-dot">●</span><span class="loading-dot">●</span><span class="loading-dot">●</span>':""}
+function log(msg){logEl.innerText=msg}
+function postToNative(action,data){try{window.postMessage(action,data||"*")}catch(e){log("⚠️ "+e.message)}}
+
+// 关闭
+closeBtn.onclick=function(){postToNative("close")};
+
+// 发送：WebView 用 fetch() 调用 AI API，不阻塞 Sketch
+sendBtn.onclick=function(){
+  var p=promptEl.value.trim();if(!p)return;
+  var key=apiKeyEl.value.trim();if(!key){log("⚠️ 请先输入 API Key");return}
+  var model=modelEl.value;
+  log("发送请求...");setLoading(true);
+  if(timeoutId)clearTimeout(timeoutId);
+  timeoutId=setTimeout(function(){setLoading(false);log("⚠️ 请求超时，请检查网络或 API Key")},120000);
+  // 通知原生端（日志记录）
+  postToNative("draw",{prompt:p,apiKey:key,model:model});
+  // WebView 自行发起 AI API 请求
+  callAI(p,key,model);
+};
+
+async function callAI(prompt,apiKey,model){
+  var baseURL=model.indexOf("deepseek")===0?"https://api.deepseek.com":"https://api.openai.com/v1";
+  var schema={"type":"object","properties":{"elements":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","enum":["rectangle","text","oval"]},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"},"fill":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},"cornerRadius":{"type":"number"},"content":{"type":"string"},"fontSize":{"type":"number"},"color":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"}},"required":["type","x","y","width","height"]}},"required":["elements"]}};
+  var example=JSON.stringify({elements:[{type:"rectangle",x:100,y:100,width:200,height:50,fill:"#007AFF",cornerRadius:8},{type:"text",x:150,y:113,width:100,height:24,content:"登录",fontSize:16,color:"#FFFFFF"}]});
+  var systemPrompt="你是一个 UI 设计助手。\n\n【任务】\n根据用户的自然语言描述，输出符合下方 JSON Schema 的 UI 元素数据。\n\n【JSON Schema 定义】\n"+JSON.stringify(schema)+"\n\n【输出示例（用户说「画一个蓝色登录按钮」时）】\n"+example+"\n\n【绝对规则】\n1. 只输出纯 JSON，不要任何 Markdown 代码块标记（不要 ```json 或 ```）\n2. 不要任何解释文字、前缀、后缀\n3. 坐标和尺寸使用逻辑像素\n4. 颜色使用 6 位十六进制（如 #FF0000），rectangle/oval 必须有 fill\n5. 文本 type 设为 text，必须填写 content、fontSize、color\n6. 合理推断 UI 组件的尺寸和位置";
+  try{
+    log("🌐 请求 AI（流式）...");
+    var resp=await fetch(baseURL+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+apiKey},body:JSON.stringify({model:model,messages:[{role:"system",content:systemPrompt},{role:"user",content:prompt}],temperature:0,stream:true})});
+    if(!resp.ok){var errText=await resp.text();throw new Error("HTTP "+resp.status+": "+errText)}
+    // 流式读取 SSE
+    var reader=resp.body.getReader();
+    var decoder=new TextDecoder();
+    var rawBuffer="";
+    while(true){
+      var {done,value}=await reader.read();
+      if(done)break;
+      var chunk=decoder.decode(value,{stream:true});
+      var lines=chunk.split("\n");
+      for(var i=0;i<lines.length;i++){
+        var line=lines[i].trim();
+        if(line.startsWith("data: ")){
+          var data=line.slice(6);
+          if(data==="[DONE]")continue;
+          try{
+            var parsed=JSON.parse(data);
+            var delta=parsed.choices&&parsed.choices[0]&&parsed.choices[0].delta;
+            if(delta&&delta.content){
+              rawBuffer+=delta.content;
+              // 实时显示收到的原始 JSON 文本（截取末尾部分）
+              var display=rawBuffer.length>800?rawBuffer.slice(-800):rawBuffer;
+              log("📝 AI 生成中...\n"+display);
+            }
+          }catch(e){/* 忽略解析不完整的行 */}
+        }
+      }
+    }
+    // 从 AI 响应中提取 JSON（丢弃所有前缀/后缀非 JSON 文本）
+    var jsonStart=rawBuffer.indexOf("{");
+    var jsonEnd=rawBuffer.lastIndexOf("}");
+    var cleaned="";
+    if(jsonStart!==-1&&jsonEnd>jsonStart){
+      cleaned=rawBuffer.slice(jsonStart,jsonEnd+1).trim();
+    }else{
+      cleaned=rawBuffer.replace(/\`\`\`json/g,"").replace(/\`\`\`/g,"").trim();
+    }
+    try{
+      var elements=JSON.parse(cleaned);
+      // 校验每个元素是否包含必要字段
+      var valid=true;
+      var elArr=elements.elements;
+      if(!elArr||!Array.isArray(elArr)||elArr.length===0){valid=false;}
+      else{
+        for(var ei=0;ei<elArr.length;ei++){
+          var el=elArr[ei];
+          if(!el.type||typeof el.x!=="number"||typeof el.y!=="number"||typeof el.width!=="number"||typeof el.height!=="number"){valid=false;break;}
+          if(el.type==="text"&&(!el.content)){valid=false;break;}
+        }
+      }
+      if(!valid){throw new Error("字段不完整");}
+      log("✅ AI 返回 "+elArr.length+" 个元素");
+      postToNative("aiResult",{elements:elArr});
+    }catch(parseErr){
+      log("⚠️ AI 没有返回合法的 JSON 格式，请重试\n原始内容 (前 1000 字符):\n"+rawBuffer.slice(0,1000));
+      postToNative("aiResult",{elements:[{type:"text",x:50,y:50,width:300,height:100,content:"JSON 解析失败，请检查 Prompt 后重试",fontSize:14,color:"#FF0000"}]});
+      setLoading(false);
+      if(timeoutId){clearTimeout(timeoutId);timeoutId=null}
+    }
+  }catch(e){
+    log("❌ AI 请求失败: "+e.message);
+    setLoading(false);
+    if(timeoutId){clearTimeout(timeoutId);timeoutId=null}
+  }
+}
+
+// 监听原生端发来的日志
+window.addEventListener("message",function(e){
+  if(!e.data||!e.data.isSketchMessage)return;
+  var args=e.data.args||[],type=args[0],msg=args[1];
+  if(type==="log"){log(msg);if(msg.indexOf("✅✅")!==-1||msg.indexOf("✅ MCP")!==-1){setLoading(false);if(timeoutId){clearTimeout(timeoutId);timeoutId=null}}else if(msg.indexOf("❌")!==-1){setLoading(false);if(timeoutId){clearTimeout(timeoutId);timeoutId=null}}}
+});
+promptEl.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendBtn.click()}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&document.activeElement!==promptEl)postToNative("close")});
+</script>
+</body>
+</html>

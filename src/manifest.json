@@ -1,0 +1,17 @@
+{
+  "identifier": "com.lingua-draw",
+  "version": "0.0.1",
+  "author": "Your Name",
+  "description": "用自然语言在 Sketch 中生成 UI 设计稿",
+  "commands": [
+    {
+      "name": "LinguaDraw",
+      "identifier": "lingua-draw",
+      "script": "./my-command.js"
+    }
+  ],
+  "menu": {
+    "title": "LinguaDraw",
+    "items": ["lingua-draw"]
+  }
+}
